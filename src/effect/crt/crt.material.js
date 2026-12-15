@@ -9,12 +9,17 @@ export function CreateCrtMaterial({
     pallete
 }){
 
+    const aspect = innerWidth/innerHeight;
 
-    console.log(pallete)
+
+
     const uniforms = {
         uTime: { value:0 },
         uMedia: { value:mediaTexture },
-        uPallete: { value:pallete }
+        uPallete: { value:pallete },
+        uAspect: { value:aspect },
+        resolution: { value: [innerWidth,innerHeight] },
+        uGrid:{ value: [20,20 * aspect] }
     }
 
     const material = new THREE.ShaderMaterial({
@@ -26,12 +31,12 @@ export function CreateCrtMaterial({
     console.log(material.uniforms)
 
 
-    const Update = dt => {
+    const update = dt => {
         uniforms.uTime.value += dt;
     }
 
     return {
-        Update,
+        update,
         material
     }
 

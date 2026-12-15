@@ -1,10 +1,8 @@
 import "./style.css";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { CreateCrtMaterial } from "./effect/crt/crt.material";
 import { GetThreeSize } from "./utils/three.utils";
-import { createPaletteTexture } from "./utils/color";
-import { EFFECTS_PARAMS } from "./config/effect.config";
+import { initSceneEffects } from "./effect/scene.effects";
 
 // --- Canvas & Renderer ---
 const canvas = document.querySelector("canvas");
@@ -26,77 +24,43 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.target.set(0, 0, 0);
 
-// --- Grid ---
-// const grid = new THREE.GridHelper(20, 20, 0x444466, 0x2a2a4a);
-// grid.material.transparent = true;
-// grid.material.opacity = 0.6;
-// scene.add(grid);
+// --- Video Texture ---
+const videoElem = document.createElement("video");
+videoElem.src = "/hackian.mp4";
+videoElem.muted = true;
+videoElem.loop = true;
+videoElem.playbackRate = 0.7;
+videoElem.play().catch(() => {});
 
-// // --- Axes ---
-// const axes = new THREE.AxesHelper(3);
-// axes.material.transparent = true;
-// axes.material.opacity = 0.7;
-// scene.add(axes);
-
-const VideoELem = document.createElement("video");
-VideoELem.src = "/hackian.mp4";
-VideoELem.muted = true;
-VideoELem.play();
-VideoELem.loop = true;
-VideoELem.playbackRate = 0.7;
-
-const mediaTexture = new THREE.VideoTexture(VideoELem);
+const mediaTexture = new THREE.VideoTexture(videoElem);
 mediaTexture.minFilter = THREE.LinearFilter;
 mediaTexture.magFilter = THREE.LinearFilter;
 
 const { sceneWidth, sceneHeight } = GetThreeSize(camera);
 
-const P = EFFECTS_PARAMS.hackian;
-
-const Palette = createPaletteTexture([
-  [P.color1, P.color2, P.color3, P.color4, P.color5, P.color6, P.color7],
-  [P.color1b, P.color2b, P.color3b, P.color4b, P.color5b, P.color6b, P.color7b],
-  [P.color1c, P.color2c, P.color3c, P.color4c, P.color5c, P.color6c, P.color7c],
-]);
-
-Palette.flipY = false;
-
-const crtMat = CreateCrtMaterial({
+const fx = initSceneEffects({
+  renderer,
+  scene,
+  camera,
+  canvas,
   mediaTexture,
-  pallete: Palette,
+  geometry: new THREE.PlaneGeometry(sceneWidth, sceneHeight),
+  imageAspect: 16 / 9,
+  planePresetName: "hackian",
+  postPresetName: "hackian",
+  // Agar double-stack nahi chahiye toh yahan override kar sakte ho:
+  // postOverrides: { mosaicEnabled: false, thermalEnabled: false, crtEnabled: true },
 });
-
-const FullScreenQuad = new THREE.Mesh(
-  new THREE.PlaneGeometry(sceneWidth, sceneHeight),
-  crtMat.material,
-);
-
-scene.add(FullScreenQuad);
-
-// --- Resize ---
-function resize() {
-  const w = canvas.clientWidth;
-  const h = canvas.clientHeight;
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  renderer.setSize(w, h, false); // false = don't touch canvas CSS
-}
-
-window.addEventListener("resize", resize);
-resize();
 
 const timer = new THREE.Timer();
 
-let CurrentTime = timer.getElapsed();
-
 // --- Render Loop ---
-renderer.setAnimationLoop((r) => {
+renderer.setAnimationLoop(() => {
   timer.update();
-  const NewTime = timer.getElapsed();
-  const DT = NewTime - CurrentTime;
-  CurrentTime = NewTime;
+  controls.update();
 
-  crtMat.Update(DT);
-
-  renderer.render(scene, camera);
+  fx.update({
+    elapsedTime: timer.getElapsed(),
+    texture: mediaTexture,
+  });
 });
