@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GetThreeSize } from "./utils/three.utils";
 import { initSceneEffects } from "./effect/scene.effects";
+import { CreateCrtMaterial } from "./effect/crt/crt.material";
 
 // --- Canvas & Renderer ---
 const canvas = document.querySelector("canvas");
@@ -38,19 +39,17 @@ mediaTexture.magFilter = THREE.LinearFilter;
 
 const { sceneWidth, sceneHeight } = GetThreeSize(camera);
 
-const fx = initSceneEffects({
-  renderer,
-  scene,
-  camera,
-  canvas,
-  mediaTexture,
-  geometry: new THREE.PlaneGeometry(sceneWidth, sceneHeight),
-  imageAspect: 16 / 9,
-  planePresetName: "hackian",
-  postPresetName: "hackian",
-  // Agar double-stack nahi chahiye toh yahan override kar sakte ho:
-  // postOverrides: { mosaicEnabled: false, thermalEnabled: false, crtEnabled: true },
-});
+const crtMat = CreateCrtMaterial({
+  mediaTexture
+})
+
+const Plane = new THREE.Mesh(
+  new THREE.PlaneGeometry(sceneWidth,sceneHeight),
+  crtMat.material
+)
+
+scene.add(Plane)
+
 
 const timer = new THREE.Timer();
 
@@ -59,8 +58,5 @@ renderer.setAnimationLoop(() => {
   timer.update();
   controls.update();
 
-  fx.update({
-    elapsedTime: timer.getElapsed(),
-    texture: mediaTexture,
-  });
+  renderer.render(scene,camera)
 });

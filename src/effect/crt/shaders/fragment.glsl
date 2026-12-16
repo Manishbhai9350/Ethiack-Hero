@@ -1,80 +1,220 @@
+precision lowp float;
+
 varying vec2 vUv;
+uniform sampler2D tDiffuse;
+uniform vec2 resolution;
+uniform float time;
+uniform vec2 iMouse;
 
-uniform sampler2D uPallete;
-uniform sampler2D uMedia;
-uniform float uTime;
-uniform vec2 uResolution;
-uniform vec2 uGrid;
-uniform float uAspect;
+uniform float uRadius;
+uniform float uFalloff;
+uniform float uUseWhite;
+uniform float uMouseOpacity;
+uniform vec2 mouseSecondOffset;
 
-const vec3  LUM = vec3(0.299, 0.587, 0.114);
-const float PI  = 3.141592653589793;
+uniform bool mouseFollowerEnabled;
+uniform bool mosaicEnabled;
+uniform bool thermalEnabled;
+uniform bool gradientEnabled;
+uniform bool crtEnabled;
 
+uniform float mosaicRes;
+uniform float mosaicBlend;
 
-vec4 ApplyMosaic(vec2 uv, vec4 color){
+uniform vec3 color1, color2, color3, color4, color5, color6, color7;
+uniform vec3 color1b, color2b, color3b, color4b, color5b, color6b, color7b;
+uniform vec3 color1c, color2c, color3c, color4c, color5c, color6c, color7c;
+uniform float blend1, blend2;
 
-    vec2 CorrectUV = uv * vec2(uAspect,1.0);
+uniform vec3 gradientColor;
+uniform float gradientFalloff;
 
-    vec2 GridUV = (floor( uv * uGrid ) + .5) / uGrid;
+uniform float scanlineSize;
+uniform float crtScanlineIntensity;
+uniform float backlight;
 
-    vec4 PixelCenter = texture2D(uMedia,GridUV);
-    float brightness = dot(PixelCenter.rgb,LUM);
+const float highFreqWobbleFreq = 50.0;
+const float highFreqWobbleAmp = 0.05;
+const float highFreqWobbleSpeed = 3.0;
 
-    float cells = 7.0;
-    float cellIndex = floor(uv.x * cells);          // 0.0 to 6.0
-    float localUvX  = fract(uv.x * cells);          // 0.0 to 1.0 inside each cell
+const float mediumFreqWobbleFreq = 8.0;
+const float mediumFreqWobbleAmp = 0.5;
+const float mediumFreqWobbleSpeed = 1.5;
 
-    float activePos = clamp(brightness, 0.0, 1.0) * cells; // 0.0 to 7.0
+const float originalDistortionAmount = 0.025;
+const float wobbleDistortionAmount = 0.004;
 
-    // 1.0 if this cell is before/at progress, 0.0 if ahead
-    float cellMask = step(cellIndex + 0.001, activePos);
+const vec3 grayscale_weights = vec3(0.299, 0.587, 0.114);
 
-    vec2 PalleteUV = vec2(activePos,.33 * .5);
+vec2 invResolution;
+float aspectRatio;
+vec2 mouseNormalized;
 
-    // PalleteUV.x = floor(uv.x * 7.0) / 7.0;
+vec3 getMosaicColor(float brightness) {
+    vec3 color0 = vec3(0.1);
+    vec3 color1 = vec3(0.2);
+    vec3 color2 = vec3(0.4);
+    vec3 color3 = vec3(0.6);
+    vec3 color4 = vec3(0.8);
+    vec3 color5 = vec3(1.0);
 
-    PalleteUV.x = 1.0 - PalleteUV.x;
+    float t0 = step(0.1, brightness);
+    float t1 = step(0.25, brightness);
+    float t2 = step(0.45, brightness);
+    float t3 = step(0.65, brightness);
+    float t4 = step(0.85, brightness);
 
-    vec4 pallete = texture2D(uPallete,PalleteUV);
+    vec3 result = mix(color0, color1, t0);
+    result = mix(result, color2, t1);
+    result = mix(result, color3, t2);
+    result = mix(result, color4, t3);
+    result = mix(result, color5, t4);
 
-    return mix(color,vec4(pallete.rgb,color.a),1.0);
-    // return vec4(pallete.rgb,color.a);
+    return result;
 }
 
-vec4 ApplyEffects(vec2 uv, vec4 color){
+vec3 thermalVision(float heat, vec3 c1, vec3 c2, vec3 c3, vec3 c4, vec3 c5, vec3 c6, vec3 c7) {
+    heat = clamp(heat, 0.0, 1.0);
 
-    color = ApplyMosaic(uv,color);
+    if(mosaicBlend >= 0.99) {
+        vec3 color = c1;
+        color = mix(color, c2, step(0.15, heat));
+        color = mix(color, c3, step(0.3, heat));
+        color = mix(color, c4, step(0.5, heat));
+        color = mix(color, c5, step(0.7, heat));
+        color = mix(color, c6, step(0.875, heat));
+        color = mix(color, c7, step(0.975, heat));
+        return color;
+    } else {
+        vec3 color = c1;
+        color = mix(color, c2, smoothstep(0.1, 0.2, heat));
+        color = mix(color, c3, smoothstep(0.2, 0.4, heat));
+        color = mix(color, c4, smoothstep(0.4, 0.6, heat));
+        color = mix(color, c5, smoothstep(0.6, 0.8, heat));
+        color = mix(color, c6, smoothstep(0.8, 0.95, heat));
+        color = mix(color, c7, smoothstep(0.95, 1.0, heat));
+        return color;
+    }
+}
+
+void precompute() {
+    invResolution = 1.0 / resolution;
+    aspectRatio = resolution.x * invResolution.y;
+    mouseNormalized = (iMouse - 0.5) * vec2(aspectRatio, 1.0);
+}
+
+vec4 applyMouseFollower(vec2 uv, vec4 baseColor) {
+    vec2 centered = (uv - 0.5) * vec2(aspectRatio, 1.0);
+    vec2 diff = centered - mouseNormalized;
+    float dist = length(diff);
+
+    float falloffRange = uRadius + uFalloff;
+
+    if(dist > falloffRange) {
+        vec2 diff2 = centered - (mouseNormalized + mouseSecondOffset);
+        float dist2 = length(diff2);
+
+        if(dist2 > falloffRange) return baseColor;
+
+        float mask2 = (1.0 - smoothstep(uRadius - uFalloff, falloffRange, dist2)) * (uMouseOpacity * 0.5);
+        vec3 targetColor = mix(baseColor.rgb, (uUseWhite == 1.0 ? vec3(1.0) : vec3(0.0)), mask2);
+        return vec4(targetColor, max(baseColor.a, mask2));
+    }
+
+    float mask = (1.0 - smoothstep(uRadius - uFalloff, falloffRange, dist)) * uMouseOpacity;
+
+    vec2 diff2 = centered - (mouseNormalized + mouseSecondOffset);
+    float dist2 = length(diff2);
+    float mask2 = (dist2 <= falloffRange) ? (1.0 - smoothstep(uRadius - uFalloff, falloffRange, dist2)) * (uMouseOpacity * 0.5) : 0.0;
+
+    float combinedMask = clamp(mask + mask2, 0.0, 1.0);
+
+    vec3 targetColor = mix(baseColor.rgb, (uUseWhite == 1.0 ? vec3(1.0) : vec3(0.0)), combinedMask);
+    return vec4(targetColor, max(baseColor.a, combinedMask));
+}
+
+vec4 applyMosaic(vec2 uv, vec4 baseColor) {
+    if(mosaicRes <= 0.0 || mosaicBlend <= 0.001)
+        return baseColor;
+
+    vec2 gridScale = vec2(mosaicRes * aspectRatio, mosaicRes);
+    vec2 sampleUv = (floor(uv * gridScale) + 0.5) / gridScale;
+
+    vec4 sampleColor = texture2D(tDiffuse, sampleUv);
+
+    sampleColor = mouseFollowerEnabled ? applyMouseFollower(sampleUv, sampleColor) : sampleColor;
+
+    float brightness = dot(sampleColor.rgb, grayscale_weights);
+    vec3 mosaicColor = getMosaicColor(brightness);
+
+    return mix(baseColor, vec4(mosaicColor, baseColor.a), mosaicBlend);
+}
+
+vec4 applyThermal(vec2 uv, vec4 baseColor) {
+    float heat = dot(baseColor.rgb, grayscale_weights);
+
+    vec3 thermalBase = thermalVision(heat, color1, color2, color3, color4, color5, color6, color7);
+    if(blend1 > 0.001)
+        thermalBase = mix(thermalBase, thermalVision(heat, color1b, color2b, color3b, color4b, color5b, color6b, color7b), blend1);
+    if(blend2 > 0.001)
+        thermalBase = mix(thermalBase, thermalVision(heat, color1c, color2c, color3c, color4c, color5c, color6c, color7c), blend2);
+
+    return vec4(thermalBase, baseColor.a);
+}
+
+vec4 applyGradient(vec2 uv, vec4 baseColor) {
+    if(gradientFalloff <= 0.001)
+        return baseColor;
+    float gradientMask = smoothstep(max(0.0, 1.0 - gradientFalloff), 1.0, 1.0 - uv.y);
+    return vec4(mix(baseColor.rgb, gradientColor, gradientMask), baseColor.a);
+}
+
+vec4 applyAllEffects(vec2 uv, vec4 baseColor) {
+    vec4 color = baseColor;
+
+    if(mouseFollowerEnabled && mosaicBlend < 0.99) color = applyMouseFollower(uv, color);
+    if(mosaicEnabled) color = applyMosaic(uv, color);
+    if(thermalEnabled) color = applyThermal(uv, color);
+    if(gradientEnabled)color = applyGradient(uv, color);
 
     return color;
 }
 
+vec2 crtScanDistort(vec2 uv) {
+    float scan1 = clamp(cos(uv.y * 2.0 + time), 0.0, 1.0);
+    float scan2 = clamp(cos(uv.y * 2.0 + time + 4.0) * 10.0, 0.0, 1.0);
+    float amount = scan1 * scan2;
+    float highFreqWobble = sin(uv.y * highFreqWobbleFreq + time * highFreqWobbleSpeed) * highFreqWobbleAmp;
+    float mediumFreqWobble = sin(uv.y * mediumFreqWobbleFreq + time * mediumFreqWobbleSpeed) * mediumFreqWobbleAmp;
 
-vec2 GetDistortedUV(vec2 uv){
-
-    uv = (uv - .5) * .96 + .5;
-
-
-    float wave = sin(uv.y * 3.14 - uTime * 1.0) * .007;
-
-    float scan1 = clamp(cos(uv.y * 2.0 + uTime) * 20.0,0.0,1.0);
-    float scan2 = clamp(cos(uv.y * 2.0 + uTime + 2.0),0.0,1.0);
-
-    // Scan2 shifts then scan1 gradually unshifts in a circ curve;
-    float scan = scan1 * scan2;
-
-    float wave1 = cos(uv.y * 3.14 * 23.0 - uTime * .5) * .05;
-    float wave2 = cos(uv.y * 3.14 * 3.0 - uTime * 1.0) * .5;
-
-    uv.x -= (wave1 + wave2) * .01;
-    uv.x -= scan * .025;
+    uv.x -= originalDistortionAmount * amount;
+    uv.x -= wobbleDistortionAmount * (highFreqWobble + mediumFreqWobble);
 
     return uv;
-
 }
- 
+
+vec2 getEffectsUV(vec2 uv) {
+    return crtEnabled ? crtScanDistort(uv) : uv;
+}
+
+vec4 applyEffectsPipeline(vec2 uv, vec4 baseColor) {
+    precompute();
+    vec4 finalColor = applyAllEffects(uv, baseColor);
+
+    if(crtEnabled) {
+        float px = uv.x * resolution.x;
+
+        float scanlineEffect = sin(px / scanlineSize - time * 5.0) * crtScanlineIntensity;
+        scanlineEffect = scanlineEffect * 0.5 + 0.5;
+        finalColor.rgb = mix(finalColor.rgb, vec3(scanlineEffect), 0.1);
+        finalColor.rgb *= backlight;
+    }
+
+    return finalColor;
+}
+
 void main() {
-
-    vec2 uv = GetDistortedUV(vUv);
-
-    gl_FragColor = ApplyEffects(uv,texture2D(uMedia,uv));
-}   
+    vec2 uv = getEffectsUV(vUv);
+    gl_FragColor = applyEffectsPipeline(uv, texture2D(tDiffuse, uv));
+    // gl_FragColor = texture2D(tDiffuse, uv);
+}

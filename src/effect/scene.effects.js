@@ -11,7 +11,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 const defaultColor = new THREE.Vector3(0.0, 0.0, 0.0);
 const totalSteps = 7;
 
-function generateGradientColor(colorA, colorB, index) {
+function generateGradientColor(colorA, colorB, index, opc) {
   const r = Math.round(
     colorA[0] + ((colorB[0] - colorA[0]) * index) / (totalSteps - 1),
   );
@@ -21,7 +21,7 @@ function generateGradientColor(colorA, colorB, index) {
   const b = Math.round(
     colorA[2] + ((colorB[2] - colorA[2]) * index) / (totalSteps - 1),
   );
-  return [r, g, b];
+  return [r * opc, g * opc, b * opc];
 }
 
 export function colorToVector3(r, g, b) {
@@ -54,37 +54,37 @@ export const EFFECTS_PARAMS = {
 
     color1: {
       value: colorToVector3(
-        ...generateGradientColor([94, 255, 136], [255, 255, 255], 0),
+        ...generateGradientColor([94, 255, 136], [255, 255, 255], 0,1),
       ),
     },
     color2: {
       value: colorToVector3(
-        ...generateGradientColor([94, 255, 136], [255, 255, 255], 1),
+        ...generateGradientColor([94, 255, 136], [255, 255, 255], 1,1),
       ),
     },
     color3: {
       value: colorToVector3(
-        ...generateGradientColor([94, 255, 136], [255, 255, 255], 2),
+        ...generateGradientColor([94, 255, 136], [255, 255, 255], 2,.3),
       ),
     },
     color4: {
       value: colorToVector3(
-        ...generateGradientColor([94, 255, 136], [255, 255, 255], 3),
+        ...generateGradientColor([94, 255, 136], [255, 255, 255], 3,1),
       ),
     },
     color5: {
       value: colorToVector3(
-        ...generateGradientColor([94, 255, 136], [255, 255, 255], 4),
+        ...generateGradientColor([94, 255, 136], [255, 255, 255], 4,1),
       ),
     },
     color6: {
       value: colorToVector3(
-        ...generateGradientColor([94, 255, 136], [255, 255, 255], 5),
+        ...generateGradientColor([94, 255, 136], [255, 255, 255], 5,1),
       ),
     },
     color7: {
       value: colorToVector3(
-        ...generateGradientColor([94, 255, 136], [255, 255, 255], 6),
+        ...generateGradientColor([94, 255, 136], [255, 255, 255], 6,1),
       ),
     },
     color1b: { value: defaultColor },
@@ -1266,7 +1266,13 @@ const POST_FRAGMENT_SHADER = /* glsl */ `
 
   void main() {
     vec2 uv = getEffectsUV(vUv);
-    gl_FragColor = applyEffectsPipeline(uv, texture2D(tDiffuse, uv));
+    // gl_FragColor = applyEffectsPipeline(uv, texture2D(tDiffuse, uv));
+
+    vec4 diffuse = texture2D(tDiffuse,uv);
+
+    float intense = dot(diffuse.rgb,grayscale_weights);
+
+    gl_FragColor = vec4(vec3(intense),1.0);
   }
 `;
 
@@ -1499,8 +1505,8 @@ export function initSceneEffects({
     postPass.uniforms.time.value = elapsedTime;
     postPass.uniforms.iMouse.value.copy(mouse);
 
-    renderer.render(scene,camera)
-    // composer.render();
+    // renderer.render(scene,camera)
+    composer.render();
   }
 
   function dispose() {
